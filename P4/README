@@ -1,178 +1,81 @@
-CS 214 Project IV: Network file service
-======================================
+CS 214 Fall 2026 - Project IV: Network File Service
 
-Author(s): [Enter each author's full name and NetID.]
-Concurrent clients: Yes. Each client can also have multiple files open.
+Names: Jacob Blunt and Pranav Srivats  
+NetIDs: jab1062, ps1398
 
-Build and run
--------------
+TEST PLAN
 
-On Linux, in P4, run:
 
-    make
-    mkdir -p test-files
-    ./nfsd 15000 test-files
+We wanted to test the following aspects of our network file service:
 
-Use an empty test directory. Opening a file in W mode truncates it.
-Run 'make clean' to remove the compiled program.
+1. If the server builds correctly: Whether the Makefile compiles the server without errors or warnings.
 
-Design
-------
+2. If clients can connect and open files correctly: Whether clients can open files for reading and writing using the protocol.
 
-The main thread accepts TCP connections. Each detached worker handles
-one connection and owns its protocol descriptors. A protocol descriptor
-is a client-supplied number and has its own operating-system file
-descriptor and current offset. Different clients may use the same number.
+3. If writing works correctly: Whether clients can write data to files and close them successfully.
 
-A mutex protects the shared list of open files. The worker checks file
-identity and access rules before truncating a file or registering an
-open. The same list supplies LI statuses. Multiple readers are allowed.
-A writer excludes all other opens, including opens by the same client
-under a different descriptor. CL and disconnect both release ownership.
+4. If reading works correctly: Whether clients can read file contents and receive the correct data.
 
-Input is buffered and parsed as a byte stream. WR reads exactly its
-declared byte count, then checks the trailing bar before writing. Bars
-and NUL bytes are allowed inside that body. Output retries short writes.
-RE returns up to 8192 bytes per request, which is permitted by the
-protocol's "at most" rule. A client can request another chunk. LI reports
-regular files directly inside the storage directory in directory order.
-WR buffers a complete request body in memory.
+5. If file listings work correctly: Whether the server correctly lists files and their access statuses.
 
-The server uses the error codes in the handout. A duplicate descriptor
-gets ER|01|. RE on a writing descriptor and WR on a reading descriptor
-get ER|12|. An unknown opcode gets ER|01|. When the next message boundary
-cannot be established, such as after a wrong WR terminator or invalid
-WR length, the server sends ER|01| and closes that connection. If a
-terminator has not arrived, the server waits for more input or EOF.
+6. If multiple clients can access the same file for reading: Whether multiple readers can have the same file open simultaneously.
 
-Manual testing
---------------
+7. If file access restrictions work correctly: Whether a writer is prevented from opening a file that another client is reading, and whether a second writer is prevented from opening a file that is already being written to.
 
-Start the server as shown above in terminal 1. In terminal 2, run Bash
-from P4. Use a fresh, empty test-files directory for each run.
+8. If clients can access different files simultaneously: Whether multiple clients can open different files at the same time.
 
-Open two TCP connections. Shell descriptors 3 and 4 are the two
-connections. Numbers inside a request are the server's file descriptors.
+9. If file access is released correctly: Whether closing a file or disconnecting a client releases its access to the file.
 
-    exec 3<>/dev/tcp/127.0.0.1/15000
-    exec 4<>/dev/tcp/127.0.0.1/15000
+10. If concurrent clients are handled correctly: Whether the server can handle multiple client connections without one client's file operations interfering with another's.
 
-Paste these shell functions once. send writes exactly the bytes given,
-without appending Enter. reply shows one complete server response.
 
-    send() {
-        printf '%s' "$2" >&"$1"
-    }
-    reply() {
-        local kind value end
-        IFS= read -r -t 3 -u "$1" -d '|' kind ||
-            { printf 'No response (socket closed or timed out)\n'; return 1; }
-        printf '%s|' "$kind"
-        case "$kind" in
-            TX)
-                IFS= read -r -t 3 -u "$1" -d '|' value || return 1
-                printf '%s|' "$value"
-                dd bs=1 count="$value" status=none <&"$1" || return 1
-                IFS= read -r -t 3 -u "$1" -N 1 end || return 1
-                printf '%s' "$end"
-                ;;
-            ER)
-                IFS= read -r -t 3 -u "$1" -d '|' value || return 1
-                printf '%s|' "$value"
-                ;;
-        esac
-        printf '\n'
-    }
+BUILD AND RUN
 
-Run the following commands in order. Comments show expected results.
-For LI, entries may appear in either order. Each entry ends with a
-newline before the final bar.
 
-1. Empty listing, creation, writer exclusion and pipelining.
+To compile the server, run the following command from the P4 directory: make
 
-    send 3 'LI|'; reply 3                    # TX|0||
-    send 3 'OP|W|01|alpha|'; reply 3         # OK|
-    send 3 'OP|W|2|beta|'; reply 3           # OK|
-    send 3 'OP|W|1|unused|'; reply 3         # ER|01|
-    send 4 'LI|'; reply 4                    # TX|15| with w alpha and w beta
-    send 4 'OP|R|1|alpha|'; reply 4          # ER|14|
-    send 4 'OP|W|1|alpha|'; reply 4          # ER|14|
-    send 3 'WR|1|3|A|B|WR|1|1|!|WR|2|1|Z|CL|1|CL|2|'
-    for i in 1 2 3 4 5; do reply 3; done     # Five OK| responses
-    send 4 'LI|'; reply 4                    # TX|15| with - alpha and - beta
+To start the server, run: ./nfsd 15000 testfiles
 
-2. Shared readers, independent offsets, EOF and error replies.
+The second argument is the directory where the server has its files. The directory must be created before the server starts.
 
-    send 3 'OP|R|1|alpha|'; reply 3          # OK|
-    send 4 'OP|R|1|alpha|'; reply 4          # OK|
-    send 3 'OP|R|2|beta|'; reply 3           # OK|
-    send 3 'LI|'; reply 3                    # TX|15| with r alpha and r beta
-    send 3 'OP|W|3|alpha|'; reply 3          # ER|13|
-    send 3 'RE|1|02|'; reply 3               # TX|2|A||
-    send 4 'RE|1|10|'; reply 4               # TX|4|A|B!|
-    send 3 'RE|2|8|'; reply 3                # TX|1|Z|
-    send 3 'RE|1|10|'; reply 3               # TX|2|B!|
-    send 3 'RE|1|1|'; reply 3                # TX|0||
-    send 3 'WR|1|1|X|'; reply 3              # ER|12|
-    send 3 'CL|999|'; reply 3                # ER|12|
-    send 3 'OP|R|3|missing|'; reply 3        # ER|11|
-    send 3 'OP|X|3|alpha|'; reply 3          # ER|01|
-    send 3 'RE|1|x|'; reply 3                # ER|01|
-    send 3 'XX|'; reply 3                    # ER|01|
-    send 3 'CL|1|'; reply 3                  # OK|
-    send 3 'OP|W|3|alpha|'; reply 3          # ER|13|
-    send 4 'CL|1|'; reply 4                  # OK|
+To remove the compiled program, run: make clean
 
-3. A split request, binary data, and a second client that can respond
-   while the first client has an incomplete message.
+Clients can connect to the server using the specified port. The server continues running while waiting for client connections. 
 
-    send 3 'OP|W|3|alpha|'; reply 3          # OK|
-    send 3 'RE|3|1|'; reply 3                # ER|12|
-    send 3 'W'
-    send 4 'LI|'; reply 4                    # TX|15| with w alpha and r beta
-    send 3 'R|3|10002|'
-    printf '%010000d|\0' 0 > expected.bin
-    cat expected.bin >&3
-    send 4 'OP|R|1|alpha|'; reply 4          # ER|14|
-    send 3 '|'; reply 3                      # OK|
-    send 3 'WR|3|0||'; reply 3               # OK|
-    send 3 'CL|3|'; reply 3                  # OK|
-    cmp expected.bin test-files/alpha       # No output. Bytes match.
+Press Ctrl-C in the server terminal to stop it.
 
-   The comparison checks that the server kept the embedded bar and NUL,
-   and that opening alpha for writing removed its old contents.
+TESTING DETAILS
 
-4. Reject a bad terminator without writing its payload. Release access
-   when a client disconnects without sending CL.
+We tested our network file service using multiple terminal windows and TCP connections. We used printf and nc to send protocol requests to the server. Each request ends with a | character.
 
-    send 3 'OP|W|3|bad|'; reply 3            # OK|
-    send 3 'WR|3|2|ok|'; reply 3             # OK|
-    send 3 'WR|3|1|x!'; reply 3              # ER|01|
-    reply 3                                 # No response (closed connection)
-    exec 3>&-
-    send 4 'OP|R|3|bad|'; reply 4            # OK|
-    send 4 'RE|3|10|'; reply 4               # TX|2|ok|
-    send 4 'CL|3|'; reply 4                  # OK|
+1. Server compilation:
+   We ran make from the P4 directory to verify that the server compiled successfully. We also ran make again after testing to confirm that the build was up to date.
 
-    exec 3<>/dev/tcp/127.0.0.1/15000
-    send 3 'OP|W|1|beta|'; reply 3           # OK|
-    send 3 'WR|1|3|new|'; reply 3             # OK|
-    exec 3>&-
-    send 4 'OP|R|1|beta|'; reply 4           # OK|
-    send 4 'RE|1|9|'; reply 4                # TX|3|new|
-    exec 4>&-
+2. File listing:
+   We sent an LI| request to the server to check that it could list the files in the storage directory. We checked the response for an empty directory.
 
-   If the first OPEN after disconnect returns ER|14|, repeat it once
-   the worker has processed the disconnect. To check persistence, stop
-   the server with Ctrl+C, restart it with the same directory, and open
-   beta with a new connection. RE should still return TX|3|new|.
+3. Opening and writing files:
+   We opened a file in write mode using an OP|W| request. We then sent a WR| request to write data to the file and a CL| request to close it. We checked the file contents using cat to check if the data was written correctly.
 
-Submission
-----------
+4. Opening and reading files:
+   We opened a file in read mode using an OP|R| request. We sent a RE| request to read its contents and checked that the returned data matched the contents of the file. We then closed the file using CL|.
 
-Fill in the author line above and add your AUTHOR file. From the
-parent of P4, create the required tar file with only submission files.
+5. Multiple clients reading the same file:
+   We opened the same file for reading from two separate client connections. Both clients received successful responses, confirming that multiple readers can access the same file simultaneously.
 
-    tar -cf P4.tar P4/nfsd.c P4/Makefile P4/README P4/AUTHOR
+6. Writer blocked by a reader:
+   We opened a file for reading from Client A and then tried to open the same file for writing from Client B. The server returned an error response, confirming that a writer cannot open a file while a reader has it open.
 
-Check the archive with 'tar -tf P4.tar'. All paths should start with P4/.
+7. Second writer blocked:
+   We opened a file for writing from Client A and then tried to open the same file for writing from Client B. The server returned an error response, confirming that a file cannot have multiple writers open at the same time.
+
+8. Different files accessed simultaneously:
+   We opened one file for writing from Client A and a different file for writing from Client B. Both clients received successful responses, which confirmed that clients can access different files simultaneously.
+
+9. Releasing file access after disconnect:
+   We opened a file for writing from one client and disconnected without sending a close request. We then opened the file from another client to verify that the server released the previous client's file access after disconnection.
+
+10. Client independence:
+    We used separate client connections to test simultaneous file operations. These tests checked that one client's open files and access restrictions did not prevent another client from accessing a different file.
+
+These tests were conducted with the server running in one terminal and the clients running in different terminals.
