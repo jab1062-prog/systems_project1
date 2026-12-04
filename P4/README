@@ -1,6 +1,6 @@
 CS 214 Fall 2026 - Project IV: Network File Service
 
-Names: Jacob Blunt and Pranav Srivats  
+Names: Jacob Blunt and Pranav Srivats
 NetIDs: jab1062, ps1398
 
 Concurrent clients: Yes. The server supports multiple clients simultaneously. Each client can also have multiple files open.
@@ -22,84 +22,85 @@ BUILD AND RUN
 
 To compile the server, run the following command from the P4 directory: make
 
+
 To start the server, run: ./nfsd 15000 testfiles
+
 
 The testfiles directory must exist before starting the server. The server waits for incoming client connections.
 
-To remove the compiled program, run:
 
-    make clean
+To remove the compiled program, run: make clean
 
-To stop the server, press Ctrl-C in the server terminal.
+
+To stop the server, press Ctrl C in the server terminal.
 
 TESTING DETAILS
 
-We tested our network file service using three terminal windows: one terminal running the server and two separate client terminals. We used printf piped into nc to send protocol requests to the server.
+We tested our network file service using three terminal windows: one terminal running the server and two different client terminals. We used printf piped into nc to send protocol requests to the server. All tests were performed using separate client connections to the running server.
+
 
 1. Server compilation:
+
    We ran make from the P4 directory to verify that the server compiled successfully. After testing, we ran make again and confirmed that the program was up to date.
 
 2. Writing to a file:
-   We sent the following command from a client terminal:
 
-       printf 'OP|W|1|hello.txt|WR|1|11|Hello World|CL|1|' | nc localhost 15000
+   We sent the command from a client terminal: printf 'OP|W|1|dog.txt|WR|1|3|dog|CL|1|' | nc localhost 15000
 
-   The server returned OK|OK|OK|. We then ran cat testfiles/hello.txt and confirmed that the file contained Hello World.
+   The server returned OK|OK|OK|. We then ran cat testfiles/dog.txt and confirmed that the file contained dog.
 
 3. Reading from a file:
-   We opened hello.txt in read mode, read its contents, and closed it using:
-
-       printf 'OP|R|2|hello.txt|RE|2|11|CL|2|' | nc localhost 15000
+   
+   We opened dog.txt in read mode, read its contents, and closed it using: printf 'OP|R|2|dog.txt|RE|2|3|CL|2|' | nc localhost 15000
 
    The server returned a successful response containing the file contents.
 
 4. Multiple clients reading the same file:
-   We opened hello.txt for reading from two separate client terminals:
 
-       printf 'OP|R|7|hello.txt|' | nc localhost 15000
+   We opened dog.txt for reading from two separate client terminals:
 
-       printf 'OP|R|8|hello.txt|' | nc localhost 15000
+   Client 1: printf 'OP|R|7|dog.txt|' | nc localhost 15000
+   
 
-   Both clients returned OK|, confirming that multiple clients can read the same file simultaneously.
+   Client 2: printf 'OP|R|8|dog.txt|' | nc localhost 15000
+   
+
+   Both clients returned OK|, which showed that multiple clients can read the same file at the same time.
 
 5. Writer blocked by a reader:
-   Client A opened hello.txt for reading:
 
-       printf 'OP|R|9|hello.txt|' | nc localhost 15000
+   Client 1 opened dog.txt for reading: printf 'OP|R|9|dog.txt|' | nc localhost 15000
+   
 
-   While Client A remained connected, Client B attempted to open the same file for writing:
+   While Client 1 stayed connected, Client 2 tried to open the same file for writing: printf 'OP|W|10|dog.txt|' | nc localhost 15000
+   
 
-       printf 'OP|W|10|hello.txt|' | nc localhost 15000
-
-   Client B received ER|13|, confirming that a writer cannot open a file while another client is reading it.
+   Client 2 received ER|13|, which confirmed that a writer cannot open a file while another client is reading it.
 
 6. Second writer blocked:
-   Client A opened hello.txt for writing:
 
-       printf 'OP|W|11|hello.txt|' | nc localhost 15000
+   Client 1 opened dog.txt for writing: printf 'OP|W|11|dog.txt|' | nc localhost 15000
+   
 
-   While Client A remained connected, Client B attempted to open the same file for writing:
+   While Client 1 remained connected, Client 2 attempted to open the same file for writing: printf 'OP|W|12|dog.txt|' | nc localhost 15000
+   
 
-       printf 'OP|W|12|hello.txt|' | nc localhost 15000
+   Client 2 received ER|14|, confirming that a second writer cannot open a file while another writer has it open.
 
-   Client B received ER|14|, confirming that a second writer cannot open a file while another writer has it open.
+7. Different files accessed at the same time:
 
-7. Different files accessed simultaneously:
-   We created a second file using:
+   We created a second file using: printf 'cat' > testfiles/cat.txt
 
-       printf 'Second file' > testfiles/other.txt
 
-   Client A opened hello.txt for writing:
+   Client 1 opened dog.txt for writing: printf 'OP|W|13|dog.txt|' | nc localhost 15000
 
-       printf 'OP|W|13|hello.txt|' | nc localhost 15000
 
-   Client B opened other.txt for writing:
+   Client 2 opened cat.txt for writing: printf 'OP|W|14|cat.txt|' | nc localhost 15000
 
-       printf 'OP|W|14|other.txt|' | nc localhost 15000
 
-   Both clients returned OK|, confirming that clients can access different files simultaneously.
+   Both clients returned OK|, which showed that clients can access different files at the same time.
 
 8. Releasing file access after disconnect:
-   We opened a file from one client, disconnected that client using Ctrl-C, and then attempted to open the same file from another client. The second client successfully opened the file, confirming that file access was released after the first client disconnected.
 
-All tests were performed manually using separate client connections to the running server.
+   We opened a file from Client 1, disconnected that client using Ctrl C, and then tried to open the same file from Client 2. Client 2 successfully opened the file, confirming that file access was released after the first client disconnected.
+
