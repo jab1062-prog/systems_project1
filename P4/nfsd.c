@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <stdbool.h>
 #include <unistd.h>
 
 typedef struct OpenFile
@@ -78,8 +79,7 @@ static int send_text(int socket_fd, const void *body, size_t length)
     char header[64];
     int count = snprintf(header, sizeof header, "TX|%zu|", length);
 
-    if (write_all(socket_fd, header, (size_t)count) < 0 ||
-        write_all(socket_fd, body, length) < 0)
+    if(write_all(socket_fd, header, (size_t)count) < 0 || write_all(socket_fd, body, length) < 0)
     {
         return -1;
     }
@@ -92,7 +92,7 @@ static int field(FILE *input, char *value, size_t capacity)
     int byte, valid = 1;
     size_t length = 0;
 
-    while ((byte = fgetc(input)) != EOF && byte != '|')
+    while((byte = fgetc(input)) != EOF && byte != '|')
     {
         if (byte == 0 || length == capacity - 1)
         {
@@ -154,8 +154,7 @@ static char status(const struct stat *info)
     return '-';
 }
 
-static const char *add_file(OpenFile **client, uintmax_t id, char mode,
-                            const char *name)
+static const char *add_file(OpenFile **client, uintmax_t id, char mode, const char *name)
 {
     OpenFile *file = malloc(sizeof *file);
 
@@ -283,7 +282,7 @@ static int list_files(int socket_fd)
         }
     }
 
-    if (entries)
+    if (entries != NULL)
     {
         closedir(entries);
     }
@@ -334,9 +333,7 @@ static int handle_open(FILE *input, int socket_fd, OpenFile **client)
         return malformed_and_close(socket_fd);
     }
 
-    if (!mode_ok || !id_ok || !name_ok || (mode[0] != 'R' && mode[0] != 'W') ||
-        name[0] == '\0' || strchr(name, '/') || strcmp(name, ".") == 0 ||
-        strcmp(name, "..") == 0 || *find_slot(client, id))
+    if (!mode_ok || !id_ok || !name_ok || (mode[0] != 'R' && mode[0] != 'W') ||name[0] == '\0' || strchr(name, '/') || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || *find_slot(client, id))
     {
         return reply(socket_fd, "ER|01|");
     }
@@ -357,28 +354,34 @@ static int handle_write(FILE *input, int socket_fd, OpenFile *file, int id_ok, u
         error = "ER|12|";
     }
 
+
     unsigned char *body = NULL;
 
     if (!error && length > 0)
     {
+
+
         if (length <= SIZE_MAX)
         {
             body = malloc((size_t)length);
         }
 
+
         if (!body)
         {
             error = "ER|00|";
         }
+        
     }
 
     unsigned char discard[8192];
+
     uintmax_t received = 0;
 
     while (received < length)
     {
-        size_t chunk = length - received < sizeof discard
-                     ? (size_t)(length - received) : sizeof discard;
+
+        size_t chunk = length - received < sizeof discard? (size_t)(length - received): sizeof discard;
 
         void *target = body ? body + (size_t)received : discard;
 
@@ -596,9 +599,7 @@ int main(int argc, char **argv)
         .sin_addr.s_addr = htonl(INADDR_ANY)
     };
 
-    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse) < 0 ||
-        bind(listener, (struct sockaddr *)&address, sizeof address) < 0 ||
-        listen(listener, SOMAXCONN) < 0)
+    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse) < 0 || bind(listener, (struct sockaddr *)&address, sizeof address) < 0 || listen(listener, SOMAXCONN) < 0)
     {
         perror("listen setup");
         close(listener);
